@@ -68,3 +68,7 @@ Each tool keeps its own station list, so make any change in all the ones you use
 - Browsers can't send the `SOAPACTION` header the preset service requires, so the web page can play stations but can't restore presets.
 
 This is an unofficial project, not affiliated with Dayton Audio, LinkPlay or the radio stations.
+
+## License
+
+[MIT](LICENSE)

@@ -8,7 +8,7 @@ These tools talk directly to the speaker over your home network. They were writt
 
 | File | What it does | Runs on |
 |---|---|---|
-| `aero-remote.html` | Station buttons, stop, volume, mute, sleep timer, and what each station is playing | Any phone or PC browser |
+| `aero-remote.html` | Station buttons, stop, volume, mute, sleep timer, wake-up alarm, and what each station is playing | Any phone or PC browser |
 | `aero-restore.js` | Refills the preset buttons with one tap | Android, in the [HTTP Shortcuts](https://http-shortcuts.rmy.ch/) app |
 | `aero-preset.ps1` | Lists, changes, restores and plays presets | Windows PowerShell |
 | `aero-stations.json` | Station list used by `aero-preset.ps1` | |
@@ -37,7 +37,8 @@ Find the speaker's IP address in your router's device list, and reserve it there
 Save `aero-remote.html` to your device and open it in a browser. Edit the `STATIONS` list to change the stations.
 
 - If the browser asks to access devices on your local network, allow it.
-- The page can't read the speaker's replies, so the volume slider and sleep timer show what was last set from that device, and "On now" shows what each station is airing rather than what the speaker is doing.
+- The page can't read the speaker's replies, so the volume slider, sleep timer and wake-up alarm show what was last set from that device, and "On now" shows what each station is airing rather than what the speaker is doing.
+- The wake-up alarm plays a station every day, on weekdays or on weekends. Leave the speaker on, and check the volume, because the alarm plays at the last level used. Set it again after a daylight saving change. Don't rely on it as your only alarm: it needs the internet and a working station.
 - Ad blockers can hide some of the "On now" titles. **Title report** at the bottom of the page shows why a title is missing.
 
 ### PowerShell
@@ -68,6 +69,7 @@ Each tool keeps its own station list, so make any change in all the ones you use
 
 - Playback, volume and mute use the speaker's HTTP commands, such as `http://<speaker>/httpapi.asp?command=setPlayerCmd:play:<url>`.
 - The sleep timer sets a one-time "stop playback" alarm in the speaker's third alarm slot (`setAlarmClock:2:1:2:HHMMSS`, in UTC), replacing any alarm already there.
+- The wake-up alarm uses the first slot in the same way: `setAlarmClock:0:2:1:HHMMSS:<url>` for every day, or `setAlarmClock:0:4:1:HHMMSS:<days>:<url>` for chosen days, where `<days>` is a two-digit hex number (Sunday is 01, Monday 02, Tuesday 04, and so on, in UTC).
 - Presets use its UPnP `PlayQueue` service on port 49152. A playlist made with `CreateQueue` keeps its stream address through a power-off, but only one can exist. `AppendQueue` adds the others, and `SetKeyMapping` assigns playlists to buttons.
 - Browsers can't send the `SOAPACTION` header the preset service requires, so the web page can play stations but can't restore presets.
 

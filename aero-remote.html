@@ -31,6 +31,7 @@
   h2 span { font-weight: 400; color: var(--muted); text-align: right; }
   .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
   .choices button { flex: 1 1 74px; width: auto; min-height: 48px; margin: 0; padding: 6px 8px; justify-content: center; font-size: 15px; }
+  input[type="time"], select { flex: 1 1 0; min-width: 0; min-height: 48px; margin: 0 0 8px; padding: 6px 10px; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
   #status { min-height: 3em; color: var(--muted); }
   summary { padding: 10px 0; color: var(--muted); cursor: pointer; }
   pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
@@ -53,6 +54,18 @@
   <section>
     <h2 id="sleep-title">Sleep timer <span id="sleep-note"></span></h2>
     <div id="sleep" class="choices" role="group" aria-labelledby="sleep-title"></div>
+  </section>
+  <section>
+    <h2 id="alarm-title">Wake-up alarm <span id="alarm-note"></span></h2>
+    <div class="row">
+      <input id="alarm-time" type="time" autocomplete="off" aria-label="Alarm time">
+      <select id="alarm-station" autocomplete="off" aria-label="Alarm station"></select>
+    </div>
+    <div id="alarm-days" class="choices" role="group" aria-label="Alarm days"></div>
+    <div class="row">
+      <button id="alarm-set" type="button">Set alarm</button>
+      <button id="alarm-off" type="button">Alarm off</button>
+    </div>
   </section>
   <p id="status" role="status">Tap a station to play it on the speaker.</p>
   <details>
@@ -347,6 +360,69 @@
   }
   showSleep();
   setInterval(showSleep, 15000);
+
+  // The wake-up alarm is a repeating "play this address" alarm in the speaker's first alarm slot. The speaker
+  // must stay on. Its clock runs on UTC, so the time, and sometimes the day, is converted from local time.
+  const WAKE_SLOT = 0;
+  const DAYS = { all: [0, 1, 2, 3, 4, 5, 6], week: [1, 2, 3, 4, 5], weekend: [0, 6] };   // 0 is Sunday.
+  function wakeCommand({ time, days, url }, now) {
+    const [h, m] = time.split(':').map(Number);
+    const next = new Date(now);
+    next.setHours(h, m, 0, 0);
+    if (next <= now) { next.setDate(next.getDate() + 1); next.setHours(h, m, 0, 0); }
+    const hhmmss = next.toISOString().slice(11, 19).replace(/:/g, '');
+    if (days === 'all') return `setAlarmClock:${WAKE_SLOT}:2:1:${hhmmss}:${url}`;
+    const shift = next.getUTCDay() - next.getDay() + 7;
+    const mask = DAYS[days].reduce((bits, d) => bits | 1 << (d + shift) % 7, 0);
+    return `setAlarmClock:${WAKE_SLOT}:4:1:${hhmmss}:${mask.toString(16).toUpperCase().padStart(2, '0')}:${url}`;
+  }
+
+  const wakeTime = document.getElementById('alarm-time');
+  const wakeStation = document.getElementById('alarm-station');
+  STATIONS.forEach(([name, , url]) => wakeStation.add(new Option(name, url)));
+  let wakeDays = 'all';
+  const markDays = choices('alarm-days', [['Every day', 'all'], ['Weekdays', 'week'], ['Weekends', 'weekend']], days => {
+    wakeDays = days;
+    markDays(days);
+  });
+
+  // Like the volume, this shows what was last set from this page.
+  let wake = null;
+  try { wake = JSON.parse(localStorage.getItem('aero-alarm')); } catch {}
+  function describe(alarm) {
+    const [h, m] = alarm.time.split(':');
+    const clock = new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return `${clock}, ${{ all: 'every day', week: 'weekdays', weekend: 'weekends' }[alarm.days]}`;
+  }
+  function showWake() {
+    // After a daylight saving change the same local time needs a different command.
+    const outdated = wake && wakeCommand(wake, new Date()) !== wake.command;
+    document.getElementById('alarm-note').textContent = !wake ? 'not set from this device' : outdated ? 'clocks changed, set it again' : describe(wake);
+  }
+  function saveWake(alarm) {
+    wake = alarm;
+    remember('aero-alarm', JSON.stringify(alarm));
+    showWake();
+  }
+  document.getElementById('alarm-set').onclick = async () => {
+    if (!wakeTime.value) { status.textContent = 'Choose a time for the alarm first.'; return; }
+    const alarm = { time: wakeTime.value, days: wakeDays, url: wakeStation.value };
+    const name = wakeStation.selectedOptions[0].text;
+    alarm.command = wakeCommand(alarm, new Date());
+    if (await send(alarm.command, `${name} will play at ${describe(alarm)}. Leave the speaker on.`)) saveWake(alarm);
+  };
+  // If the alarm's station is playing because the alarm went off, this also stops it.
+  document.getElementById('alarm-off').onclick = async () => {
+    if (await send(`setAlarmClock:${WAKE_SLOT}:0`, 'Wake-up alarm off.')) saveWake(null);
+  };
+  if (wake) {
+    wakeTime.value = wake.time;
+    wakeDays = wake.days;
+    if (STATIONS.some(s => s[2] === wake.url)) wakeStation.value = wake.url;
+  }
+  markDays(wakeDays);
+  showWake();
+  setInterval(showWake, 60000);
 
   // The page can't read the speaker's volume, so it remembers the last level set here.
   // The - and + buttons step from that remembered level. (The speaker's own vol++ and vol--

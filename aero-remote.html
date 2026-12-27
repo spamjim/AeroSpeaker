@@ -27,6 +27,10 @@
   .volume label { display: flex; justify-content: space-between; margin-bottom: 4px; font-weight: 600; }
   .volume output { font-weight: 400; color: var(--muted); }
   input[type="range"] { width: 100%; height: 44px; margin: 0 0 6px; accent-color: var(--accent); }
+  h2 { display: flex; justify-content: space-between; gap: 12px; font-size: 17px; margin: 10px 0 8px; }
+  h2 span { font-weight: 400; color: var(--muted); text-align: right; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .choices button { flex: 1 1 74px; width: auto; min-height: 48px; margin: 0; padding: 6px 8px; justify-content: center; font-size: 15px; }
   #status { min-height: 3em; color: var(--muted); }
   summary { padding: 10px 0; color: var(--muted); cursor: pointer; }
   pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
@@ -46,6 +50,10 @@
       <button id="up" class="step" type="button" aria-label="Volume up">+</button>
     </div>
   </div>
+  <section>
+    <h2 id="sleep-title">Sleep timer <span id="sleep-note"></span></h2>
+    <div id="sleep" class="choices" role="group" aria-labelledby="sleep-title"></div>
+  </section>
   <p id="status" role="status">Tap a station to play it on the speaker.</p>
   <details>
     <summary>Title report</summary>
@@ -276,6 +284,69 @@
     if (sources) lookups.push({ name, url, sources, line: b.querySelector('.now') });
   });
   document.getElementById('stop').onclick = async () => { if (await send('setPlayerCmd:stop', 'Stopped.')) highlight(null); };
+
+  // Builds a row of buttons where one choice is marked at a time. Returns a function that marks one.
+  function choices(id, items, choose) {
+    const box = document.getElementById(id);
+    const mark = value => [...box.children].forEach((b, i) => b.setAttribute('aria-pressed', String(items[i][1] === value)));
+    items.forEach(([label, value]) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.onclick = () => choose(value, label);
+      box.append(b);
+    });
+    mark(null);
+    return mark;
+  }
+  function recall(key) {
+    try { const v = localStorage.getItem(key); return v === null ? null : Number(v); } catch { return null; }
+  }
+  function remember(key, value) {
+    try { localStorage.setItem(key, value); } catch {}
+  }
+
+  // The sleep timer is a "stop playback" alarm in the speaker's third alarm slot, so the page can be closed
+  // and the speaker stays on, which keeps its presets. (Its setShutdown command counts down but does nothing.)
+  // A one-time alarm always means today by UTC. To cross midnight UTC it has to be a monthly alarm on
+  // tomorrow's date, which the page clears again once it has fired.
+  const SLOT = 2;
+  function stopAlarm(end, now) {
+    const [day, time] = end.toISOString().split('T');
+    const hhmmss = time.slice(0, 8).replace(/:/g, '');
+    const today = day === now.toISOString().split('T')[0];
+    return { repeats: !today, command: today ? `setAlarmClock:${SLOT}:1:2:${hhmmss}` : `setAlarmClock:${SLOT}:5:2:${hhmmss}:${day.slice(8)}` };
+  }
+
+  // Like the volume, this shows what was last set from this page.
+  const markSleep = choices('sleep', [['Off', 0], ['15 min', 15], ['30 min', 30], ['60 min', 60], ['90 min', 90]], async minutes => {
+    const now = new Date();
+    const end = new Date(now.getTime() + minutes * 60000);
+    const alarm = minutes ? stopAlarm(end, now) : { repeats: false, command: `setAlarmClock:${SLOT}:0` };
+    if (!await send(alarm.command, minutes ? `Playback will stop in ${minutes} minutes.` : 'Sleep timer off.')) return;
+    remember('aero-sleep-minutes', minutes);
+    remember('aero-sleep-end', minutes ? end.getTime() : 0);
+    remember('aero-sleep-repeats', alarm.repeats ? 1 : 0);
+    showSleep();
+  });
+  function showSleep() {
+    const end = recall('aero-sleep-end') || 0;
+    const running = end > Date.now();
+    markSleep(running ? recall('aero-sleep-minutes') : null);
+    document.getElementById('sleep-note').textContent = running
+      ? 'stops at ' + new Date(end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+    if (recall('aero-sleep-repeats') && Date.now() > end + 30000) clearRepeat();
+  }
+  async function clearRepeat() {
+    remember('aero-sleep-repeats', 0);
+    try {
+      await fetch(`http://${SPEAKER}/httpapi.asp?command=setAlarmClock:${SLOT}:0`, { mode: 'no-cors', cache: 'no-store' });
+    } catch {
+      remember('aero-sleep-repeats', 1);   // Try again later.
+    }
+  }
+  showSleep();
+  setInterval(showSleep, 15000);
 
   // The page can't read the speaker's volume, so it remembers the last level set here.
   // The - and + buttons step from that remembered level. (The speaker's own vol++ and vol--

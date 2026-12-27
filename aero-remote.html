@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AERO stations</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f3f5f8; --card: #fff; --text: #16202e; --muted: #566274; --line: #d3dae4; --accent: #1b4fb8; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #10151d; --card: #1b232f; --text: #e9eef6; --muted: #9dabbe; --line: #313c4c; --accent: #8db4ff; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 16px; background: var(--bg); color: var(--text); font: 17px/1.4 system-ui, sans-serif; }
+  main { max-width: 440px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 16px; }
+  button { width: 100%; min-height: 60px; margin: 0 0 10px; padding: 10px 16px; display: flex; align-items: center; gap: 16px; text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .num { width: 1.2em; font-weight: 700; color: var(--accent); }
+  .note { display: block; font-size: 14px; color: var(--muted); }
+  .info { min-width: 0; }
+  .now { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 15px; color: var(--accent); }
+  .now:empty { display: none; }
+  .row { display: flex; gap: 10px; }
+  .row button, #stop { justify-content: center; font-weight: 600; }
+  #stop { margin-top: 6px; }
+  .step { flex: 0 0 60px; font-size: 24px; }
+  .volume { margin: 14px 0 0; }
+  .volume label { display: flex; justify-content: space-between; margin-bottom: 4px; font-weight: 600; }
+  .volume output { font-weight: 400; color: var(--muted); }
+  input[type="range"] { width: 100%; height: 44px; margin: 0 0 6px; accent-color: var(--accent); }
+  #status { min-height: 3em; color: var(--muted); }
+  summary { padding: 10px 0; color: var(--muted); cursor: pointer; }
+  pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AERO stations</h1>
+  <div id="stations"></div>
+  <button id="stop" type="button">Stop</button>
+  <div class="volume">
+    <label for="volume">Volume <output id="level" for="volume"></output></label>
+    <input id="volume" type="range" min="0" max="100" step="1">
+    <div class="row">
+      <button id="down" class="step" type="button" aria-label="Volume down">&minus;</button>
+      <button id="mute" type="button" aria-pressed="false">Mute</button>
+      <button id="up" class="step" type="button" aria-label="Volume up">+</button>
+    </div>
+  </div>
+  <p id="status" role="status">Tap a station to play it on the speaker.</p>
+  <details>
+    <summary>Title report</summary>
+    <pre id="report">Checking the stations…</pre>
+  </details>
+</main>
+<script>
+  // Edit these to change the speaker's address or the stations. Streams must start with http://
+  // The last item lists where to look up what's on, in order. For a new station try [['stream']], or leave it out.
+  const SPEAKER = '192.168.1.38';
+  const STATIONS = [
+    ['WVXU', 'News and talk', 'http://stream.cinradio.org/wvxu', [['stream'], ['tunein', 's23672']]],
+    ['WGUC', 'Classical', 'http://stream.cinradio.org/wguc', [['stream'], ['tunein', 's29183']]],
+    ['Mix 107.7', 'Dayton', 'http://stream.revma.ihrhls.com/zc1781', [['iheart', 1781]]],
+    ['WGTZ 92.9', 'Dayton', 'http://live.amperwave.net/direct/alphacorporate-wgtzfmaac-ibc4', [['stream']]],
+    ['MPIR Comedy', 'Old-time radio comedy', 'http://s3.voscast.com:8454/stream.mp3', [['shoutcast', 'http://s3.voscast.com:8454']]],
+    ['Lux Radio Theatre', 'Old-time radio drama', 'http://streaming.live365.com/a07058', [['live365', 'a07058']]]
+  ];
+
+  const status = document.getElementById('status');
+  const list = document.getElementById('stations');
+
+  // Chrome and Edge ask before a page may contact devices at home. Returns 'granted', 'prompt', 'denied' or ''.
+  async function localAccess() {
+    for (const name of ['local-network-access', 'local-network']) {
+      try { return (await navigator.permissions.query({ name })).state; } catch {}
+    }
+    return '';
+  }
+
+  async function send(command, done) {
+    const access = await localAccess();
+    status.textContent = access === 'prompt'
+      ? 'Contacting the speaker… If the browser asks to access devices on your local network, choose Allow.'
+      : 'Contacting the speaker…';
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), access === 'prompt' ? 60000 : 8000);   // Leave time to answer.
+    try {
+      // no-cors: the browser sends the command but hides the speaker's reply.
+      await fetch(`http://${SPEAKER}/httpapi.asp?command=${command}`, { mode: 'no-cors', cache: 'no-store', signal: abort.signal });
+      status.textContent = done;
+      return true;
+    } catch {
+      status.textContent = await localAccess() === 'denied'
+        ? 'This browser is blocking the page from devices on your local network. Open the site information next to the address bar, allow local network access, then reload.'
+        : 'Could not reach the speaker. Check that it is on, that this device is on your home network, and that no ad blocker or privacy extension is blocking this page.';
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const lookups = [];
+
+  // ---- What's on now. This comes from each station, because the browser hides the speaker's replies. ----
+
+  // These lookups run in a sandboxed frame first, then directly in the page if that fails. In the frame the
+  // browser identifies itself in a way more stations accept, and script-only answers can't touch this page.
+  function makeLookups() {
+    async function getJson(address, signal) {
+      const res = await fetch(address, { cache: 'no-store', signal });
+      if (res.status === 204 || res.status === 410) return null;   // Nothing to report just now.
+      if (!res.ok) throw new Error('refused, code ' + res.status);
+      return res.json();
+    }
+    const join = t => t ? [t.title, t.artist].filter(Boolean).join(' - ') : '';
+
+    // For services that only answer as a script. Allowed in the sandboxed frame only.
+    function getScript(address, signal) {
+      if (window.parent === window) throw new Error('needs the frame');
+      return new Promise((resolve, reject) => {
+        const name = 'cb' + Math.random().toString(36).slice(2);
+        const tag = document.createElement('script');
+        window[name] = d => { tag.remove(); resolve(d); };
+        tag.onerror = () => { tag.remove(); reject(new Error('script blocked')); };
+        signal.addEventListener('abort', () => { tag.remove(); reject(new Error('timed out')); });
+        tag.src = address + name;
+        document.head.append(tag);
+      });
+    }
+
+    return {
+      // Reads just enough of the audio stream to find the title that stations embed in it.
+      async stream(_, url, signal) {
+        // Some stations redirect, and browsers refuse to send the title request through a redirect.
+        const first = await fetch(url, { cache: 'no-store', signal });
+        const direct = first.url;
+        first.body.cancel().catch(() => {});
+        const res = await fetch(direct, { headers: { 'Icy-MetaData': '1' }, cache: 'no-store', signal });
+        const reader = res.body.getReader();
+        let data = new Uint8Array(0);
+        try {
+          while (data.length < 200000) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const joined = new Uint8Array(data.length + value.length);
+            joined.set(data); joined.set(value, data.length);
+            data = joined;
+            const m = new TextDecoder().decode(data).match(/StreamTitle='(.*?)';/);
+            if (m) return m[1];
+          }
+        } finally {
+          reader.cancel().catch(() => {});
+        }
+        return '';
+      },
+      async iheart(id, _, signal) {
+        const base = 'https://us.api.iheart.com/api/v3/live-meta/stream/' + id;
+        const recent = t => t && !(t.endTime && Date.now() > (t.endTime < 1e11 ? t.endTime * 1000 : t.endTime) + 60000);
+        const now = await getJson(base + '/currentTrackMeta', signal);
+        if (recent(now) && now.title) return join(now);
+        const past = await getJson(base + '/trackHistory?limit=1', signal);
+        const last = past && past.data && past.data[0];
+        return recent(last) ? join(last) : '';
+      },
+      async live365(id, _, signal) {
+        const d = await getJson('https://api.live365.com/station/' + id, signal);
+        return join(d && d['current-track']);
+      },
+      async shoutcast(server, _, signal) {
+        return (await getScript(server + '/stats?json=1&sid=1&callback=', signal)).songtitle || '';
+      },
+      async tunein(id, _, signal) {
+        const d = await getScript('https://feed.tunein.com/profiles/' + id + '/nowPlaying?callback=', signal);
+        return (d.Secondary && d.Secondary.Title) || '';
+      }
+    };
+  }
+
+  async function runLookup(all, [kind, arg], url) {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 12000);
+    try {
+      return { title: await all[kind](arg, url, abort.signal) };
+    } catch (e) {
+      return { error: abort.signal.aborted ? 'timed out' : String(e.message || e) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const direct = makeLookups();
+  const waiting = new Map();
+  let nextId = 0;
+  const frame = document.createElement('iframe');
+  frame.hidden = true;
+  frame.setAttribute('sandbox', 'allow-scripts');
+  frame.srcdoc = `<!DOCTYPE html><head></head><script>
+    const all = (${makeLookups})();
+    ${runLookup}
+    addEventListener('message', async e => {
+      parent.postMessage({ id: e.data.id, result: await runLookup(all, e.data.source, e.data.url) }, '*');
+    });
+  <\/script>`;
+  const frameReady = new Promise(resolve => { frame.onload = resolve; setTimeout(resolve, 3000); });
+  document.body.append(frame);
+  addEventListener('message', e => {
+    if (e.source !== frame.contentWindow || !e.data || !waiting.has(e.data.id)) return;
+    waiting.get(e.data.id)(e.data.result);
+  });
+  async function inFrame(source, url) {
+    await frameReady;
+    return new Promise(resolve => {
+      const id = nextId++;
+      const timer = setTimeout(() => finish({ error: 'frame did not answer' }), 14000);
+      const finish = r => { clearTimeout(timer); waiting.delete(id); resolve(r || {}); };
+      waiting.set(id, finish);
+      frame.contentWindow.postMessage({ id, source, url }, '*');
+    });
+  }
+
+  // Tries each source in turn and keeps notes for the title report.
+  async function findTitle(sources, url) {
+    const notes = [];
+    for (const source of sources) {
+      for (const [where, run] of [['frame', inFrame], ['page', (src, u) => runLookup(direct, src, u)]]) {
+        const { title, error } = await run(source, url);
+        const text = String(title || '').trim();
+        notes.push(`${source[0]}/${where}: ${error || (text ? 'OK' : 'no title sent')}`);
+        if (text) return { title: tidy(text), notes };
+        if (!error) break;   // It answered but has no title, so asking again another way won't help.
+      }
+    }
+    return { title: '', notes };
+  }
+
+  // Turns "lux_radio_theater_ep611_480412_the_perfect_marriage" into "Lux Radio Theater: The Perfect Marriage (1948)".
+  function tidy(title) {
+    title = title.trim();
+    const m = title.match(/^([a-z0-9_]+?)_(?:ep\d+_)?(\d\d)\d{4}_([a-z0-9_]+)$/i);
+    const words = t => t.replace(/_/g, ' ').trim().replace(/(^|\s)[a-z]/g, c => c.toUpperCase());
+    if (m) return `${words(m[1])}: ${words(m[3])} (19${m[2]})`;
+    return /\s/.test(title) ? title : words(title);
+  }
+
+  const report = document.getElementById('report');
+  const results = new Map();
+  let refreshing = false;
+
+  async function refreshNow() {
+    if (document.hidden || refreshing) return;
+    refreshing = true;
+    const access = await localAccess();
+    await Promise.all(lookups.map(async ({ name, url, sources, line }) => {
+      const { title, notes } = await findTitle(sources, url);
+      line.textContent = title ? 'On now: ' + title : '';   // Better blank than out of date.
+      results.set(name, notes);
+      report.textContent = lookups.map(l => `${l.name}: ${(results.get(l.name) || ['checking']).join('; ')}`).join('\n') +
+        `\n\nLocal network access: ${access || 'not reported'}\nOpened from: ${location.protocol} (${origin})\n${navigator.userAgent}`;
+    }));
+    refreshing = false;
+  }
+
+  function highlight(button) {
+    list.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
+  }
+
+  STATIONS.forEach(([name, note, url, sources], i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('aria-pressed', 'false');
+    b.innerHTML = '<span class="num"></span><span class="info"><span class="name"></span><span class="note"></span><span class="now"></span></span>';
+    b.querySelector('.num').textContent = i + 1;
+    b.querySelector('.name').textContent = name;
+    b.querySelector('.note').textContent = note;
+    b.onclick = async () => { if (await send('setPlayerCmd:play:' + url, `Sent ${name} to the speaker.`)) highlight(b); };
+    list.append(b);
+    if (sources) lookups.push({ name, url, sources, line: b.querySelector('.now') });
+  });
+  document.getElementById('stop').onclick = async () => { if (await send('setPlayerCmd:stop', 'Stopped.')) highlight(null); };
+
+  // The page can't read the speaker's volume, so it remembers the last level set here.
+  // The - and + buttons step from that remembered level. (The speaker's own vol++ and vol--
+  // commands change the number it reports but not the sound, so they are not used.)
+  const STEP = 5;
+  const slider = document.getElementById('volume');
+  const level = document.getElementById('level');
+  const mute = document.getElementById('mute');
+  let known = null;
+  let muted = false;
+  try { const v = localStorage.getItem('aero-volume'); if (v !== null) known = Number(v); } catch {}
+
+  function showVolume() {
+    slider.value = known ?? 25;
+    level.textContent = known === null ? 'not set yet' : `last set to ${known}`;
+  }
+  function volumeSet(v) {
+    if (v !== null) {
+      known = v;
+      try { localStorage.setItem('aero-volume', v); } catch {}
+    }
+    setMuted(false);   // Changing the volume also unmutes the speaker.
+    showVolume();
+  }
+  function setMuted(m) {
+    muted = m;
+    mute.setAttribute('aria-pressed', String(m));
+    mute.textContent = m ? 'Unmute' : 'Mute';
+  }
+
+  slider.oninput = () => { level.textContent = slider.value; };
+  async function setVolume(v) {
+    const before = known;
+    volumeSet(v);      // Update first so that quick repeated taps add up.
+    if (!await send(`setPlayerCmd:vol:${v}`, `Volume set to ${v}.`) && known === v) {
+      known = before;
+      showVolume();
+    }
+  }
+  slider.onchange = () => setVolume(Number(slider.value));
+  const step = change => setVolume(Math.min(100, Math.max(0, Number(slider.value) + change)));
+  document.getElementById('down').onclick = () => step(-STEP);
+  document.getElementById('up').onclick = () => step(STEP);
+  mute.onclick = async () => {
+    const m = !muted;
+    if (await send(`setPlayerCmd:mute:${m ? 1 : 0}`, m ? 'Muted.' : 'Unmuted.')) setMuted(m);
+  };
+  showVolume();
+
+  refreshNow();
+  setInterval(refreshNow, 45000);
+  document.addEventListener('visibilitychange', refreshNow);
+</script>
+</body>
+</html>

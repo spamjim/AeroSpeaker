@@ -1,0 +1,70 @@
+# Dayton Audio AERO speaker tools
+
+Use the Wi-Fi side of a Dayton Audio AERO speaker without the outdated Hi-Fly app: play internet radio from a web page, and program the six preset buttons on the remote.
+
+These tools talk directly to the speaker over your home network. They were written for and tested on one AERO (LinkPlay A28 module, firmware 3.6.4009). Other LinkPlay-based speakers may respond to the same commands, but that is untested.
+
+| File | What it does | Runs on |
+|---|---|---|
+| `aero-remote.html` | Station buttons, stop, volume, mute, and what each station is playing | Any phone or PC browser |
+| `aero-restore.js` | Refills the preset buttons with one tap | Android, in the [HTTP Shortcuts](https://http-shortcuts.rmy.ch/) app |
+| `aero-preset.ps1` | Lists, changes, restores and plays presets | Windows PowerShell |
+| `aero-stations.json` | Station list used by `aero-preset.ps1` | |
+
+## 1. Connect the speaker to Wi-Fi
+
+No app is needed. The speaker only supports 2.4 GHz Wi-Fi.
+
+1. Press **Source** until the light is dark blue (Wi-Fi mode).
+2. Hold **Source** for 3 to 5 seconds to reset the Wi-Fi settings.
+3. On a phone or PC, join the speaker's own Wi-Fi network.
+4. Open `http://10.10.10.254` in a browser, choose your home network and enter its password.
+5. Reconnect your phone or PC to your home network.
+
+## 2. Set the speaker's address
+
+Find the speaker's IP address in your router's device list, and reserve it there so it doesn't change. The files use `192.168.1.38`; replace it with yours:
+
+- `aero-remote.html` and `aero-restore.js`: the `SPEAKER` line near the top of the code
+- `aero-preset.ps1`: the default value of `$Speaker`, or add `-Speaker <address>` to each command
+
+## 3. Use the tools
+
+### Web page
+
+Save `aero-remote.html` to your device and open it in a browser. Edit the `STATIONS` list to change the stations.
+
+- If the browser asks to access devices on your local network, allow it.
+- The page can't read the speaker's replies, so the volume slider shows the last level set from the page, and "On now" shows what each station is airing rather than what the speaker is doing.
+- Ad blockers can hide some of the "On now" titles. **Title report** at the bottom of the page shows why a title is missing.
+
+### PowerShell
+
+Run these from the folder that holds the files:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\aero-preset.ps1 list
+powershell -ExecutionPolicy Bypass -File .\aero-preset.ps1 restore
+powershell -ExecutionPolicy Bypass -File .\aero-preset.ps1 set -Slot 5 -Name "Station name" -Url "http://stream.address/here"
+powershell -ExecutionPolicy Bypass -File .\aero-preset.ps1 play -Slot 1
+```
+
+### Android
+
+In HTTP Shortcuts, create a **Scripting Shortcut**, paste in the contents of `aero-restore.js`, and add it to your home screen.
+
+Each tool keeps its own station list, so make any change in all the ones you use.
+
+## Limitations
+
+- **Only one preset survives a power-off.** The speaker permanently keeps the stream address of just one preset; these tools make that the first station in the list. The others stop working when the speaker is turned off, including with the remote, until you run a restore.
+- **Streams must use `http://`.** The tested speaker can't play `https://` streams, or `http://` addresses that redirect to `https://`.
+- **Station addresses change.** If a button stops working after a restore, look for a new stream address.
+
+## How it works
+
+- Playback, volume and mute use the speaker's HTTP commands, such as `http://<speaker>/httpapi.asp?command=setPlayerCmd:play:<url>`.
+- Presets use its UPnP `PlayQueue` service on port 49152. A playlist made with `CreateQueue` keeps its stream address through a power-off, but only one can exist. `AppendQueue` adds the others, and `SetKeyMapping` assigns playlists to buttons.
+- Browsers can't send the `SOAPACTION` header the preset service requires, so the web page can play stations but can't restore presets.
+
+This is an unofficial project, not affiliated with Dayton Audio, LinkPlay or the radio stations.

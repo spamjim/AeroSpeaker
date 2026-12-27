@@ -1,0 +1,32 @@
+[
+    {
+        "Slot":  1,
+        "Name":  "WVXU",
+        "Url":  "http://stream.cinradio.org/wvxu"
+    },
+    {
+        "Slot":  2,
+        "Name":  "WGUC",
+        "Url":  "http://stream.cinradio.org/wguc"
+    },
+    {
+        "Slot":  3,
+        "Name":  "Mix 107.7",
+        "Url":  "http://stream.revma.ihrhls.com/zc1781"
+    },
+    {
+        "Slot":  4,
+        "Name":  "WGTZ 92.9",
+        "Url":  "http://live.amperwave.net/direct/alphacorporate-wgtzfmaac-ibc4"
+    },
+    {
+        "Slot":  5,
+        "Name":  "MPIR Comedy",
+        "Url":  "http://s3.voscast.com:8454/stream.mp3"
+    },
+    {
+        "Slot":  6,
+        "Name":  "Lux Radio Theatre",
+        "Url":  "http://streaming.live365.com/a07058"
+    }
+]
